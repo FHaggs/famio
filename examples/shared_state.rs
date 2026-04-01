@@ -10,8 +10,7 @@ use std::{
 };
 
 use compio::time;
-use famio::{run_nursery, CancellationToken};
-use futures::future::FutureExt;
+use famio::{ nursery};
 
 // Shared append-only log: demonstrates Rc<RefCell<Vec>> across tasks.
 type SharedLog = Rc<RefCell<Vec<String>>>;
@@ -21,17 +20,12 @@ async fn increment_after(
     log: SharedLog,
     by: u32,
     delay: Duration,
-    token: CancellationToken,
 ) -> io::Result<()> {
-    futures::select! {
-        _ = time::sleep(delay).fuse() => {
-            counter.set(counter.get() + by);
-            let msg = format!("+{by} → {}", counter.get());
-            println!("  {msg}");
-            log.borrow_mut().push(msg);
-        }
-        _ = token.cancelled().fuse() => {}
-    }
+    time::sleep(delay).await;
+    counter.set(counter.get() + by);
+    let msg = format!("+{by} → {}", counter.get());
+    println!("  {msg}");
+    log.borrow_mut().push(msg);
     Ok(())
 }
 
@@ -40,22 +34,20 @@ async fn main() -> io::Result<()> {
     let counter = Rc::new(Cell::new(0u32));
     let log: SharedLog = Rc::new(RefCell::new(Vec::new()));
 
-    run_nursery(|nursery| {
-        let counter = counter.clone();
-        let log = log.clone();
-        Box::pin(async move {
-            let token = nursery.token();
-            for (i, ms) in [10u64, 20, 30, 40, 50].into_iter().enumerate() {
-                nursery.spawn(increment_after(
-                    counter.clone(),
-                    log.clone(),
-                    (i as u32 + 1) * 10,
-                    Duration::from_millis(ms),
-                    token.clone(),
-                ));
-            }
-            Ok(())
-        })
+    let counter_c = counter.clone();
+    let log_c = log.clone();
+    nursery!(|nursery| {
+        let counter = counter_c;
+        let log = log_c;
+        for (i, ms) in [10u64, 20, 30, 40, 50].into_iter().enumerate() {
+            nursery.spawn(increment_after(
+                counter.clone(),
+                log.clone(),
+                (i as u32 + 1) * 10,
+                Duration::from_millis(ms),
+            ));
+        }
+        Ok(())
     })
     .await?;
 

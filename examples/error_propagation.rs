@@ -5,7 +5,7 @@
 use std::{io, time::Duration};
 
 use compio::time;
-use famio::{run_nursery, CancellationToken};
+use famio::{nursery, CancellationToken};
 use futures::future::FutureExt;
 
 async fn may_fail(
@@ -31,14 +31,12 @@ async fn may_fail(
 
 #[compio::main]
 async fn main() -> io::Result<()> {
-    let result = run_nursery(|nursery| {
-        Box::pin(async move {
-            let token = nursery.token();
-            nursery.spawn(may_fail("long-A", None, token.clone()));
-            nursery.spawn(may_fail("long-B", None, token.clone()));
-            nursery.spawn(may_fail("faulty", Some(Duration::from_millis(50)), token));
-            Ok(())
-        })
+    let result = nursery!(|nursery| {
+        let token = nursery.token();
+        nursery.spawn(may_fail("long-A", None, token.clone()));
+        nursery.spawn(may_fail("long-B", None, token.clone()));
+        nursery.spawn(may_fail("faulty", Some(Duration::from_millis(50)), token));
+        Ok(())
     })
     .await;
     println!("nursery result: {result:?}");

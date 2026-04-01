@@ -4,7 +4,7 @@
 use std::io;
 
 use compio::{fs::File, io::AsyncReadAtExt};
-use famio::{run_nursery, CancellationToken};
+use famio::{nursery, CancellationToken};
 use futures::future::FutureExt;
 
 async fn read_and_log(path: &'static str, token: CancellationToken) -> io::Result<()> {
@@ -35,13 +35,11 @@ async fn read_and_log(path: &'static str, token: CancellationToken) -> io::Resul
 
 #[compio::main]
 async fn main() -> io::Result<()> {
-    run_nursery(|nursery| {
-        Box::pin(async move {
-            let token = nursery.token();
-            nursery.spawn(read_and_log("Cargo.toml", token.clone()));
-            nursery.spawn(read_and_log("src/lib.rs", token));
-            Ok(())
-        })
+    nursery!(|nursery| {
+        let token = nursery.token();
+        nursery.spawn(read_and_log("Cargo.toml", token.clone()));
+        nursery.spawn(read_and_log("src/lib.rs", token));
+        Ok(())
     })
     .await
 }

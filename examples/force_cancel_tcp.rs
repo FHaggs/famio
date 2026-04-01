@@ -13,7 +13,7 @@ use compio::{
     runtime,
     time,
 };
-use famio::run_nursery;
+use famio::nursery;
 
 #[compio::main]
 async fn main() -> io::Result<()> {
@@ -40,21 +40,19 @@ async fn main() -> io::Result<()> {
     // causing run_nursery to call h.cancel() on the client.
     // h.cancel().await waits for the task to stop running, meaning the future
     // and its TcpStream are fully dropped before run_nursery returns.
-    run_nursery(|nursery| {
-        Box::pin(async move {
-            nursery.spawn(async move {
-                let _stream = TcpStream::connect(addr).await?;
-                println!("client: connected, sleeping indefinitely (no token)");
-                time::sleep(Duration::from_secs(3600)).await;
-                Ok(())
-            });
-            nursery.spawn(async {
-                time::sleep(Duration::from_millis(150)).await;
-                println!("trigger: returning error to force-cancel the client");
-                Err(io::Error::other("trigger fired"))
-            });
+    nursery!(|nursery| {
+        nursery.spawn(async move {
+            let _stream = TcpStream::connect(addr).await?;
+            println!("client: connected, sleeping indefinitely (no token)");
+            time::sleep(Duration::from_secs(3600)).await;
             Ok(())
-        })
+        });
+        nursery.spawn(async {
+            time::sleep(Duration::from_millis(150)).await;
+            println!("trigger: returning error to force-cancel the client");
+            Err(io::Error::other("trigger fired"))
+        });
+        Ok(())
     })
     .await
     .or_else(|e| -> io::Result<()> {

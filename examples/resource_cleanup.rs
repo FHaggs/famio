@@ -7,7 +7,7 @@
 use std::{io, time::Duration};
 
 use compio::time;
-use famio::{run_nursery, CancellationToken};
+use famio::{nursery, CancellationToken};
 use futures::future::FutureExt;
 
 struct FakeTransaction {
@@ -60,22 +60,20 @@ async fn main() -> io::Result<()> {
     // are mid-work; they catch the signal and roll back before exiting.
     // Without the cooperative token they would be force-dropped at whatever
     // await they're parked on — rollback never runs.
-    run_nursery(|nursery| {
-        Box::pin(async move {
-            let token = nursery.token();
-            nursery.spawn(transactional_task("tx-A", 500, token.clone()));
-            nursery.spawn(transactional_task("tx-B", 400, token.clone()));
-            nursery.spawn({
-                let token = token.clone();
-                async move {
-                    time::sleep(Duration::from_millis(80)).await;
-                    println!("trigger: cancelling — simulating sibling failure");
-                    token.cancel();
-                    Ok(())
-                }
-            });
-            Ok(())
-        })
+    nursery!(|nursery| {
+        let token = nursery.token();
+        nursery.spawn(transactional_task("tx-A", 500, token.clone()));
+        nursery.spawn(transactional_task("tx-B", 400, token.clone()));
+        nursery.spawn({
+            let token = token.clone();
+            async move {
+                time::sleep(Duration::from_millis(80)).await;
+                println!("trigger: cancelling — simulating sibling failure");
+                token.cancel();
+                Ok(())
+            }
+        });
+        Ok(())
     })
     .await
 }

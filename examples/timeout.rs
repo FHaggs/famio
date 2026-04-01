@@ -5,7 +5,7 @@
 use std::{io, time::Duration};
 
 use compio::time;
-use famio::{run_nursery, CancellationToken};
+use famio::{nursery, CancellationToken};
 use futures::future::FutureExt;
 
 async fn slow_task(label: &'static str, duration: Duration, token: CancellationToken) -> io::Result<()> {
@@ -18,23 +18,21 @@ async fn slow_task(label: &'static str, duration: Duration, token: CancellationT
 
 #[compio::main]
 async fn main() -> io::Result<()> {
-    run_nursery(|nursery| {
-        Box::pin(async move {
-            let token = nursery.token();
-            nursery.spawn(slow_task("worker-A", Duration::from_millis(500), token.clone()));
-            nursery.spawn(slow_task("worker-B", Duration::from_millis(400), token.clone()));
-            // Watchdog: signal cancellation after 150 ms.
-            nursery.spawn({
-                let token = token.clone();
-                async move {
-                    time::sleep(Duration::from_millis(150)).await;
-                    println!("deadline reached — cancelling");
-                    token.cancel();
-                    Ok(())
-                }
-            });
-            Ok(())
-        })
+    nursery!(|nursery| {
+        let token = nursery.token();
+        nursery.spawn(slow_task("worker-A", Duration::from_millis(500), token.clone()));
+        nursery.spawn(slow_task("worker-B", Duration::from_millis(400), token.clone()));
+        // Watchdog: signal cancellation after 150 ms.
+        nursery.spawn({
+            let token = token.clone();
+            async move {
+                time::sleep(Duration::from_millis(150)).await;
+                println!("deadline reached — cancelling");
+                token.cancel();
+                Ok(())
+            }
+        });
+        Ok(())
     })
     .await
 }
