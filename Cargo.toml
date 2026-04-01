@@ -1,0 +1,8 @@
+[package]
+name = "famio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+compio = { version = "0.18.0", features = ["fs", "macros", "net", "time"] }
+futures = "0.3.32"
