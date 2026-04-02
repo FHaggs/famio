@@ -2,7 +2,11 @@
 name = "famio"
 version = "0.1.0"
 edition = "2024"
+readme = "README.md"
 
 [dependencies]
-compio = { version = "0.18.0", features = ["fs", "macros", "net", "time"] }
+compio = { version = "0.18.0" }
 futures = "0.3.32"
+
+[dev-dependencies]
+compio = { version = "0.18.0", features = ["fs", "macros", "net", "time"] }

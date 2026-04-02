@@ -203,3 +203,121 @@ async fn test_token_not_cancelled_on_success() {
         "token must not be cancelled during a normal successful run"
     );
 }
+
+// ─── Async cleanup ───────────────────────────────────────────────────────────
+
+#[compio::test]
+async fn test_async_cleanup_runs_to_completion_on_sibling_error() {
+    // A sibling returns Err. The token is cancelled. The cleanup task must
+    // run its full async teardown — including every await point — before the
+    // nursery returns the error.
+    let checkpoint = Rc::new(Cell::new(0u8));
+
+    let result: io::Result<()> = {
+        let checkpoint = checkpoint.clone();
+        nursery!(|n| {
+            let token = n.token();
+
+            n.spawn(async move {
+                futures::select! {
+                    _ = sleep(Duration::from_secs(60)).fuse() => {}
+                    _ = token.cancelled().fuse() => {
+                        // First async cleanup step.
+                        sleep(Duration::from_millis(10)).await;
+                        checkpoint.set(1);
+                        // Second async cleanup step.
+                        sleep(Duration::from_millis(10)).await;
+                        checkpoint.set(2);
+                    }
+                }
+                Ok(())
+            });
+
+            // Fail after a short delay, triggering cancellation.
+            n.spawn(async {
+                sleep(Duration::from_millis(20)).await;
+                Err(io::Error::other("sibling failed"))
+            });
+
+            Ok(())
+        })
+    }
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(
+        checkpoint.get(),
+        2,
+        "both async cleanup steps must have completed before the nursery returned"
+    );
+}
+
+#[compio::test]
+async fn test_async_cleanup_runs_to_completion_on_body_error() {
+    // The body itself returns Err. Cleanup task with multiple await points
+    // must still run fully.
+    let checkpoint = Rc::new(Cell::new(0u8));
+
+    let result: io::Result<()> = {
+        let checkpoint = checkpoint.clone();
+        nursery!(|n| {
+            let token = n.token();
+
+            n.spawn(async move {
+                futures::select! {
+                    _ = sleep(Duration::from_secs(60)).fuse() => {}
+                    _ = token.cancelled().fuse() => {
+                        sleep(Duration::from_millis(10)).await;
+                        checkpoint.set(1);
+                        sleep(Duration::from_millis(10)).await;
+                        checkpoint.set(2);
+                    }
+                }
+                Ok(())
+            });
+
+            Err(io::Error::other("body failed"))
+        })
+    }
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(
+        checkpoint.get(),
+        2,
+        "both async cleanup steps must have completed before the nursery returned"
+    );
+}
+
+#[compio::test]
+async fn test_tasks_without_token_complete_normally_after_sibling_error() {
+    // A task with no token must run to its natural end even after cancellation
+    // is signalled — the nursery waits for it, it is not force-dropped.
+    let ran = Rc::new(Cell::new(false));
+
+    let result: io::Result<()> = {
+        let ran = ran.clone();
+        nursery!(|n| {
+            // No token — just does some async work and sets a flag.
+            n.spawn(async move {
+                sleep(Duration::from_millis(30)).await;
+                ran.set(true);
+                Ok(())
+            });
+
+            n.spawn(async {
+                sleep(Duration::from_millis(10)).await;
+                Err(io::Error::other("trigger"))
+            });
+
+            Ok(())
+        })
+    }
+    .await;
+
+    assert!(result.is_err());
+    assert!(
+        ran.get(),
+        "task without token must complete naturally, not be force-dropped"
+    );
+}
