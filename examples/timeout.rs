@@ -20,13 +20,13 @@ async fn slow_task(label: &'static str, duration: Duration, token: CancellationT
 async fn main() -> io::Result<()> {
     nursery!(|nursery| {
         let token = nursery.token();
-        nursery.spawn(slow_task("worker-A", Duration::from_millis(500), token.clone()));
+        nursery.spawn(slow_task("worker-A", Duration::from_millis(10), token.clone()));
         nursery.spawn(slow_task("worker-B", Duration::from_millis(400), token.clone()));
         // Watchdog: signal cancellation after 150 ms.
         nursery.spawn({
             let token = token.clone();
             async move {
-                time::sleep(Duration::from_millis(150)).await;
+                time::sleep(Duration::from_millis(100)).await;
                 println!("deadline reached — cancelling");
                 token.cancel();
                 Ok(())
