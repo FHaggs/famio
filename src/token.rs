@@ -65,7 +65,17 @@ impl Future for CancelledFuture<'_> {
         }
         // Register waker before the second check to avoid missing a wakeup
         // in the window between the first check and push.
-        self.token.inner.wakers.borrow_mut().push(cx.waker().clone());
+        //
+        // Deduplicate by task: if a waker for this task is already registered
+        // (same task re-polling from a select! loop), replace it in-place
+        // rather than accumulating unbounded clones.
+        {
+            let mut wakers = self.token.inner.wakers.borrow_mut();
+            match wakers.iter_mut().find(|w| w.will_wake(cx.waker())) {
+                Some(slot) => *slot = cx.waker().clone(),
+                None => wakers.push(cx.waker().clone()),
+            }
+        }
         if self.token.is_cancelled() {
             Poll::Ready(())
         } else {
